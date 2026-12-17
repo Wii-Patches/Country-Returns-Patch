@@ -8,6 +8,7 @@ relocatable bits (branch displacements, address halves, load/store offsets)
 masked out, and it must match exactly once. Data addresses are read back from
 the matched code (the lis/addi pair that references them), never guessed.
 """
+
 import os
 import struct
 import sys
@@ -18,20 +19,20 @@ from dol import Dol  # noqa: E402
 
 def mask(w):
     op = w >> 26
-    if op == 18:                                    # b / bl: keep opcode, AA, LK
+    if op == 18:  # b / bl: keep opcode, AA, LK
         return w & 0xFC000003
-    if op == 16:                                    # bc: keep everything but displacement
+    if op == 16:  # bc: keep everything but displacement
         return w & 0xFFFF0003
-    if op in (14, 15, 24, 25, 26, 27, 28, 29):      # addi/lis/ori/oris/xori/andi
+    if op in (14, 15, 24, 25, 26, 27, 28, 29):  # addi/lis/ori/oris/xori/andi
         return w & 0xFFFF0000
-    if 32 <= op <= 55:                              # loads/stores: drop displacement
+    if 32 <= op <= 55:  # loads/stores: drop displacement
         return w & 0xFFFF0000
     return w
 
 
 def words(d, va, n):
     b = d.read(va, n * 4)
-    return list(struct.unpack('>%dI' % n, b)) if b and len(b) == n * 4 else None
+    return list(struct.unpack(">%dI" % n, b)) if b and len(b) == n * 4 else None
 
 
 def imm(w):
@@ -43,7 +44,7 @@ class Finder:
     def __init__(self, ref, tgt):
         self.ref, self.tgt = ref, tgt
         o, a, s, _ = [x for x in tgt.secs if x[3] == 1][0]
-        self.tw = struct.unpack('>%dI' % (s // 4), tgt.data[o:o + s])
+        self.tw = struct.unpack(">%dI" % (s // 4), tgt.data[o : o + s])
         self.tbase = a
         self.tm = [mask(w) for w in self.tw]
 
@@ -51,10 +52,9 @@ class Finder:
         """Address in the target of the code at ref_va; must match exactly once."""
         rm = [mask(w) for w in words(self.ref, ref_va, n)]
         first = rm[0]
-        hits = [self.tbase + i * 4 for i in range(len(self.tm) - n)
-                if self.tm[i] == first and self.tm[i:i + n] == rm]
+        hits = [self.tbase + i * 4 for i in range(len(self.tm) - n) if self.tm[i] == first and self.tm[i : i + n] == rm]
         if len(hits) != 1:
-            raise SystemExit('anchor %08X: %d matches' % (ref_va, len(hits)))
+            raise SystemExit("anchor %08X: %d matches" % (ref_va, len(hits)))
         return hits[0]
 
     def pair(self, ref_va, ref_target, n=80):
@@ -74,18 +74,18 @@ class Finder:
                         t, t2 = tw[i], tw[j]
                         assert t >> 26 == 15 and t2 >> 26 == 14
                         return (((t & 0xFFFF) << 16) + imm(t2)) & 0xFFFFFFFF
-        raise SystemExit('no pair for %08X near %08X' % (ref_target, ref_va))
+        raise SystemExit("no pair for %08X near %08X" % (ref_target, ref_va))
 
 
 # (name, USA Rev 1 address, instructions to match)
 FUNCS = (
-    ('update', 0x80386F60, 40),         # the game's per-frame controller update
-    ('wpad_probe', 0x804CAE80, 24),     # WPADProbe(chan, &type)
-    ('si_gettype', 0x804BEC90, 40),     # SIGetType(chan)
-    ('os_disable', 0x804B6F30, 6),
-    ('os_restore', 0x804B6F70, 6),
-    ('ext_cb', 0x80389AC0, 40),         # the game's WPAD extension callback
-    ('kpad_read', 0x804A8560, 40),      # KPADiRead (after KPADRead's two-instruction prologue)
+    ("update", 0x80386F60, 40),  # the game's per-frame controller update
+    ("wpad_probe", 0x804CAE80, 24),  # WPADProbe(chan, &type)
+    ("si_gettype", 0x804BEC90, 40),  # SIGetType(chan)
+    ("os_disable", 0x804B6F30, 6),
+    ("os_restore", 0x804B6F70, 6),
+    ("ext_cb", 0x80389AC0, 40),  # the game's WPAD extension callback
+    ("kpad_read", 0x804A8560, 40),  # KPADiRead (after KPADRead's two-instruction prologue)
 )
 
 
@@ -93,15 +93,14 @@ def resolve(ref, tgt):
     f = Finder(ref, tgt)
     r = {name: f.locate(va, n) for name, va, n in FUNCS}
     si_types = f.pair(0x804BEC90, 0x80592190)
-    r['si_state'] = si_types - 0x18     # busy flag; SIPOLL shadow at +4, types at +0x18
-    r['kpad_base'] = f.pair(0x804A8560, 0x805CBCE8)
-    r['wpad_tbl'] = f.pair(0x804CAE80, 0x805CEED0)
+    r["si_state"] = si_types - 0x18  # busy flag; SIPOLL shadow at +4, types at +0x18
+    r["kpad_base"] = f.pair(0x804A8560, 0x805CBCE8)
+    r["wpad_tbl"] = f.pair(0x804CAE80, 0x805CEED0)
     return r
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     ref = Dol(sys.argv[1])
     for p in sys.argv[2:]:
         r = resolve(ref, Dol(p))
-        print(os.path.basename(os.path.dirname(os.path.dirname(p))),
-              {k: '%08X' % v for k, v in r.items()})
+        print(os.path.basename(os.path.dirname(os.path.dirname(p))), {k: "%08X" % v for k, v in r.items()})
